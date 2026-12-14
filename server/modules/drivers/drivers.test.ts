@@ -25,6 +25,8 @@ const req = (path: string, method: string, cookie: string, body?: unknown) =>
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
+const vehicle = { mobile: '09121112233', plateNumber: '12ب345ایران10' };
+
 const uniqueId = (() => {
   // کد ملی معتبر و یکتا برای هر اجرا: ۹ رقم + رقم کنترلی
   let n = Math.floor(Math.random() * 90_000_000) + 10_000_000;
@@ -73,45 +75,51 @@ beforeAll(async () => {
 });
 
 describe('تعریف راننده', () => {
-  it('با نام و کد ملی ثبت می‌شود و کد ملی لاتین ذخیره می‌شود', async () => {
+  it('با مشخصات کامل ثبت می‌شود و کد ملی لاتین ذخیره می‌شود', async () => {
     const id = uniqueId();
     const faId = id.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]!);
-    const res = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'علی رضایی', nationalId: faId });
+    const res = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'علی رضایی', nationalId: faId });
     expect(res.status).toBe(201);
     const { driver } = (await res.json()) as { driver: { nationalId: string } };
     expect(driver.nationalId).toBe(id);
   });
 
   it('بدون کد ملی ثبت نمی‌شود', async () => {
-    const res = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'بدون کد ملی' });
+    const res = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'بدون کد ملی' });
     expect(res.status).toBe(400);
-    const res2 = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'کد خالی', nationalId: '  ' });
+    const res2 = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'کد خالی', nationalId: '  ' });
     expect(res2.status).toBe(400);
   });
 
   it('کد ملی با رقم کنترلی غلط رد می‌شود', async () => {
-    const res = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'غلط', nationalId: '0499370898' });
+    const res = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'غلط', nationalId: '0499370898' });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain('کد ملی');
   });
 
   it('بدون نام ثبت نمی‌شود', async () => {
-    const res = await req('/api/drivers', 'POST', cookies.sales!, { fullName: '', nationalId: uniqueId() });
+    const res = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: '', nationalId: uniqueId() });
     expect(res.status).toBe(400);
   });
 
   it('کد ملی تکراری رد می‌شود و نام راننده قبلی گفته می‌شود', async () => {
     const id = uniqueId();
-    await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'راننده اول', nationalId: id });
-    const res = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'راننده دوم', nationalId: id });
+    await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'راننده اول', nationalId: id });
+    const res = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'راننده دوم', nationalId: id });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain('راننده اول');
   });
 
-  it('موبایل و پلاک اگر پر شوند اعتبارسنجی می‌شوند', async () => {
-    const bad = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'الف', nationalId: uniqueId(), mobile: '123' });
+  it('موبایل و پلاک ضروری‌اند و اعتبارسنجی می‌شوند', async () => {
+    const details = { ...vehicle, fullName: 'راننده آزمایشی', nationalId: uniqueId() };
+    for (const field of ['mobile', 'plateNumber'] as const) {
+      const missing = await req('/api/drivers', 'POST', cookies.sales!, { ...details, [field]: undefined });
+      expect(missing.status).toBe(400);
+      expect(await missing.json()).toMatchObject({ error: { details: [{ field }] } });
+    }
+    const bad = await req('/api/drivers', 'POST', cookies.sales!, { ...details, mobile: '123' });
     expect(bad.status).toBe(400);
-    const badPlate = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'بابک', nationalId: uniqueId(), plateNumber: 'abc' });
+    const badPlate = await req('/api/drivers', 'POST', cookies.sales!, { ...details, plateNumber: 'abc' });
     expect(badPlate.status).toBe(400);
     const ok = await req('/api/drivers', 'POST', cookies.sales!, {
       fullName: 'جمشید', nationalId: uniqueId(), mobile: '۰۹۱۲۳۴۵۶۷۸۹', plateNumber: '۴۴ع۷۸۹-ایران۷۷',
@@ -120,6 +128,16 @@ describe('تعریف راننده', () => {
     const { driver } = (await ok.json()) as { driver: { mobile: string; plateNumber: string } };
     expect(driver.mobile).toBe('09123456789');
     expect(driver.plateNumber).toBe('44ع789ایران77');
+  });
+
+  it('مشخصات ناقص راننده قدیمی در ویرایش پذیرفته نمی‌شود و تغییر وضعیت جداگانه ممکن است', async () => {
+    const details = { fullName: 'راننده قدیمی', nationalId: uniqueId() };
+    const driver = await prisma.driver.create({ data: details });
+    const url = `/api/drivers/${driver.id}`;
+    const incomplete = await req(url, 'PATCH', cookies.sales!, { ...details, mobile: vehicle.mobile });
+    expect(incomplete.status).toBe(400);
+    expect((await req(url, 'PATCH', cookies.sales!, { isActive: false })).status).toBe(200);
+    expect((await req(url, 'PATCH', cookies.sales!, { ...details, ...vehicle })).status).toBe(200);
   });
 
   it('گزارش‌گیر و مالی نمی‌توانند راننده تعریف کنند', async () => {
@@ -133,7 +151,7 @@ describe('تعریف راننده', () => {
 describe('جستجوی راننده', () => {
   it('با نام و با کد ملی پیدا می‌شود و غیرفعال‌ها نمی‌آیند', async () => {
     const id = uniqueId();
-    const created = await req('/api/drivers', 'POST', cookies.sales!, { fullName: 'جویبار سرچ‌پذیر', nationalId: id });
+    const created = await req('/api/drivers', 'POST', cookies.sales!, { ...vehicle, fullName: 'جویبار سرچ‌پذیر', nationalId: id });
     const { driver } = (await created.json()) as { driver: { id: number } };
 
     const byName = (await (await req('/api/drivers?search=' + encodeURIComponent('جویبار'), 'GET', cookies.sales!)).json()) as { drivers: { id: number }[] };
@@ -142,7 +160,7 @@ describe('جستجوی راننده', () => {
     const byId = (await (await req(`/api/drivers?search=${id}`, 'GET', cookies.warehouse!)).json()) as { drivers: { id: number }[] };
     expect(byId.drivers.map((d) => d.id)).toEqual([driver.id]);
 
-    await req(`/api/drivers/${driver.id}`, 'PATCH', cookies.sales!, { fullName: 'جویبار سرچ‌پذیر', nationalId: id, isActive: false });
+    await req(`/api/drivers/${driver.id}`, 'PATCH', cookies.sales!, { isActive: false });
     const after = (await (await req(`/api/drivers?search=${id}`, 'GET', cookies.sales!)).json()) as { drivers: unknown[] };
     expect(after.drivers).toHaveLength(0);
   });
@@ -180,9 +198,18 @@ describe('انتخاب راننده در حواله', () => {
     expect(missing.status).toBe(400);
 
     const driver = await newDriver();
-    await req(`/api/drivers/${driver.id}`, 'PATCH', cookies.sales!, { fullName: 'راننده انتخابی', nationalId: driver.nationalId, isActive: false });
+    await req(`/api/drivers/${driver.id}`, 'PATCH', cookies.sales!, { isActive: false });
     const inactive = await req('/api/receipts', 'POST', cookies.sales!, body({ driverId: driver.id, haulType: 'SELF' }));
     expect(inactive.status).toBe(400);
+  });
+
+  it('راننده قدیمی با مشخصات ناقص برای حواله جدید پذیرفته نمی‌شود', async () => {
+    const driver = await prisma.driver.create({
+      data: { fullName: 'راننده قدیمی', nationalId: uniqueId() },
+    });
+    const res = await req('/api/receipts', 'POST', cookies.sales!, body({ driverId: driver.id, haulType: 'SELF' }));
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await res.json())).toContain('شماره موبایل و پلاک');
   });
 
   it('مشخصات راننده روی حواله کپی می‌شود و با ویرایش بعدی راننده عوض نمی‌شود', async () => {
@@ -193,7 +220,7 @@ describe('انتخاب راننده در حواله', () => {
     expect((await req(`/api/receipts/${receipt.id}/transition`, 'POST', cookies.sales!, { to: 'ISSUED' })).status).toBe(200);
 
     await req(`/api/drivers/${driver.id}`, 'PATCH', cookies.sales!, {
-      fullName: 'نام عوض‌شده', nationalId: driver.nationalId, plateNumber: '99ص999ایران99',
+      ...vehicle, fullName: 'نام عوض‌شده', nationalId: driver.nationalId, plateNumber: '99ص999ایران99',
     });
 
     const shipment = await prisma.shipment.findUnique({ where: { receiptId: receipt.id } });

@@ -81,7 +81,7 @@ export const ReceiptDraftForm: React.FC<Props> = ({ editing, onClose, onSaved })
     setFieldErrors((prev) => {
       const next = { ...prev };
       if (customerId) delete next.customer;
-      if (driver) delete next.driver;
+      if (driver?.mobile && driver.plateNumber) delete next.driver;
       if (haulType) delete next.haul;
       return next;
     });
@@ -175,6 +175,9 @@ export const ReceiptDraftForm: React.FC<Props> = ({ editing, onClose, onSaved })
       problems.items = 'دست‌کم یک قلم کالا با تعداد معتبر لازم است.';
     }
     if (!driver) problems.driver = 'راننده را از فهرست رانندگان انتخاب کنید.';
+    else if (!driver.mobile?.trim() || !driver.plateNumber?.trim()) {
+      problems.driver = 'شماره موبایل و پلاک راننده را در بخش رانندگان تکمیل کنید.';
+    }
     if (!haulType) problems.haul = 'نوع حمل را مشخص کنید.';
 
     setFieldErrors(problems);

@@ -24,7 +24,8 @@ datasource db {
 
 enum Role {
   ADMIN // مدیر سیستم
-  SALES // فروش
+  SALES // فروشنده
+  SALES_MANAGER // مدیر فروش
   FINANCE // مالی / صندوق
   WAREHOUSE // انبار
   VIEWER // گزارش‌گیر (فقط خواندن)
@@ -125,9 +126,12 @@ enum CustomerKind {
 }
 
 enum CustomerType {
-  BAKERY // نانوایی
-  GUILD_INDUSTRY // صنف و صنعت
-  WHOLESALER // عمده‌فروش
+  BAKERY // نانوایان
+  RURAL_COOPERATIVE // تعاونی روستایی
+  NOMADIC_COOPERATIVE // تعاونی عشایری
+  MILITARY // نظامی
+  GUILD_INDUSTRY // دسته قدیمی: صنف و صنعت
+  WHOLESALER // دسته قدیمی: عمده‌فروش
 }
 
 model Customer {
@@ -293,10 +297,9 @@ model Shipment {
   driverId Int?
   driver   Driver? @relation(fields: [driverId], references: [id])
 
-  /// تنها فیلد اجباری مشخصات راننده
+  /// ثبت و صدور حواله به مشخصات کامل راننده نیاز دارد.
   driverName       String
-  /// کد ملی، موبایل و پلاک اختیاری‌اند: اگر پر شوند اعتبارسنجی می‌شوند، اما
-  /// نبودشان جلوی ثبت خود راننده را نمی‌گیرد.
+  /// حواله‌های قدیمی ممکن است برخی از این مقادیر را نداشته باشند.
   driverNationalId String?
   driverMobile     String?
   /// پلاک انتظامی، شکل ذخیره: 42ع317ایران36 — نگاه کنید به shared/plate.ts

@@ -104,6 +104,19 @@ if (!run('prisma migrate deploy', ['exec', '--', 'prisma', 'migrate', 'deploy'])
   say('[warn] Database update failed. See update-log.txt');
 }
 
+// مقادیر enum در کلاینت ذخیره می‌شوند و تغییرشان در SQLite مهاجرت ندارد.
+const schemaPath = join(ROOT, 'prisma', 'schema.prisma');
+const clientSchemaPath = join(ROOT, 'node_modules', '.prisma', 'client', 'schema.prisma');
+if (
+  !existsSync(clientSchemaPath) ||
+  statSync(clientSchemaPath).mtimeMs < statSync(schemaPath).mtimeMs
+) {
+  if (!run('prisma generate', ['run', 'db:generate'])) {
+    say('[error] Could not update Prisma Client. See update-log.txt');
+    process.exit(1);
+  }
+}
+
 // ---- ۲) ساخت دوباره رابط کاربری، فقط اگر لازم باشد ----
 const builtAt = existsSync(join(ROOT, 'dist', 'index.html'))
   ? statSync(join(ROOT, 'dist', 'index.html')).mtimeMs

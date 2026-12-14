@@ -1,0 +1,17 @@
+{
+  "extends": "../../server/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "noEmit": false,
+    "noEmitOnError": true
+  },
+  "include": [
+    "../../server/**/*.ts",
+    "../../shared/**/*.ts",
+    "../../prisma/seed.ts",
+    "../backup.ts",
+    "../restore.ts",
+    "../set-password.ts"
+  ],
+  "exclude": ["../../**/*.test.ts", "../../server/tests/**", "../../node_modules"]
+}

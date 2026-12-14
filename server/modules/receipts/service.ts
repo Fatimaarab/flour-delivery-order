@@ -46,6 +46,9 @@ export interface CreateDraftInput {
 async function attachDriver(tx: Prisma.TransactionClient, receiptId: number, input: CreateDraftInput) {
   const driver = await tx.driver.findFirst({ where: { id: input.driverId, isActive: true } });
   if (!driver) throw badRequest('راننده انتخاب‌شده معتبر یا فعال نیست.');
+  if (!driver.mobile?.trim() || !driver.plateNumber?.trim()) {
+    throw badRequest('شماره موبایل و پلاک راننده را در بخش رانندگان تکمیل کنید.');
+  }
 
   const data = {
     driverId: driver.id,
@@ -214,10 +217,9 @@ export async function transitionReceipt(input: TransitionInput) {
      * ────────────────────────────────────────────────────────────────────
      */
     if (input.to === 'ISSUED') {
-      // حواله بدون راننده (مثلاً پیش‌نویس قدیمی) صادر نمی‌شود؛ کد ملی راننده اجباری است
       const shipment = await tx.shipment.findUnique({ where: { receiptId: receipt.id } });
-      if (!shipment?.driverName || !shipment.driverNationalId) {
-        throw badRequest('پیش از صدور، راننده را انتخاب کنید (کد ملی راننده اجباری است).');
+      if (!shipment?.driverName || !shipment.driverNationalId || !shipment.driverMobile || !shipment.plateNumber) {
+        throw badRequest('پیش از صدور، پیش‌نویس را با راننده‌ای دارای مشخصات کامل ذخیره کنید.');
       }
 
       const customer = await tx.customer.findUnique({ where: { id: receipt.customerId } });

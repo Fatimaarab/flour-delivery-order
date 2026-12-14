@@ -1,5 +1,7 @@
 node_modules/
 dist/
+release/
+admin-password.txt
 .env
 .env.*
 !.env.example
@@ -22,3 +24,8 @@ REVIEW.md
 PLAN.md
 HOW-TO-CONTINUE.md
 START-HERE.md
+
+node_modules
+.env
+*.db
+*.zip

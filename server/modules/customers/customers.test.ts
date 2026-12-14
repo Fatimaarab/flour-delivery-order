@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from 'node:http';
 import { createApp } from '../../app.js';
+import { prisma } from '../../lib/prisma.js';
+import { CUSTOMER_TYPES } from '../../../shared/customerTypes.js';
 
 let server: Server;
 let baseUrl: string;
@@ -44,6 +46,47 @@ beforeAll(async () => {
 });
 
 describe('مشتریان — اعتبارسنجی سمت سرور', () => {
+  it('برای مشتریان در چهار دسته جدید کد یکتا می‌سازد', async () => {
+    const { code: _code, ...customer } = validCustomer();
+    const counter = await prisma.setting.findUnique({ where: { key: 'customer_code_last' } });
+    const lastCode = Number(counter?.value ?? 0);
+    const codes = await Promise.all(CUSTOMER_TYPES.map(async (type) => {
+      const res = await post('/api/customers', { ...customer, type }, adminCookie);
+      expect(res.status).toBe(201);
+      const { customer: created } = (await res.json()) as {
+        customer: { code: string; type: string };
+      };
+      expect(created.type).toBe(type);
+      return created.code;
+    }));
+    expect(codes.map(Number).sort((a, b) => a - b)).toEqual(
+      CUSTOMER_TYPES.map((_, index) => lastCode + index + 1),
+    );
+  });
+
+  it('برای مشتری جدید دسته قدیمی را رد می‌کند و ویرایش مشتری قدیمی ممکن است', async () => {
+    const legacy = { ...validCustomer(), type: 'WHOLESALER' as const };
+    expect((await post('/api/customers', legacy, adminCookie)).status).toBe(400);
+
+    const { id } = await prisma.customer.create({ data: legacy });
+    const patch = (body: { name: string; type?: string }) => fetch(`${baseUrl}/api/customers/${id}`, {
+      method: 'PATCH',
+      headers: { cookie: adminCookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const name = 'مشتری ویرایش‌شده';
+    const kept = await patch({ name });
+    expect(kept.status).toBe(200);
+    expect(await kept.json()).toMatchObject({ customer: { name, code: legacy.code, type: legacy.type } });
+
+    const updated = await patch({ name, type: 'RURAL_COOPERATIVE' });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      customer: { code: legacy.code, type: 'RURAL_COOPERATIVE' },
+    });
+  });
+
   it('مشتری با اطلاعات درست ثبت می‌شود', async () => {
     const res = await post('/api/customers', validCustomer(), adminCookie);
     expect(res.status).toBe(201);
@@ -109,10 +152,15 @@ describe('مشتریان — اعتبارسنجی سمت سرور', () => {
     expect(res.status).toBe(400);
   });
 
-  it('کد تکراری مشتری را رد می‌کند', async () => {
+  it('برای مشتریان جدید کد ترتیبی می‌سازد حتی اگر کد دستی فرستاده شود', async () => {
     const customer = validCustomer();
-    expect((await post('/api/customers', customer, adminCookie)).status).toBe(201);
-    expect((await post('/api/customers', customer, adminCookie)).status).toBe(409);
+    const first = await post('/api/customers', customer, adminCookie);
+    const second = await post('/api/customers', customer, adminCookie);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    const { customer: { code: firstCode } } = (await first.json()) as { customer: { code: string } };
+    expect(firstCode).toMatch(/^[1-9][0-9]*$/);
+    expect(await second.json()).toMatchObject({ customer: { code: String(Number(firstCode) + 1) } });
   });
 
   it('سقف اعتبار بزرگ‌تر از ۲.۱ میلیارد را درست ذخیره و برمی‌گرداند', async () => {
@@ -151,26 +199,35 @@ describe('مشتریان — کنترل دسترسی', () => {
 
 describe('محصولات', () => {
   it('محصول جدید همراه با رکورد موجودی ساخته می‌شود', async () => {
-    const res = await post(
-      '/api/products',
-      {
-        code: `P-${Date.now()}`,
-        name: 'آرد آزمایشی',
-        bagWeightKg: 40,
-        basePricePerKg: 25_000,
-        pricingCategory: 'FREE',
-        vatPercent: 10,
-      },
-      adminCookie,
-    );
+    const input = {
+      name: 'آرد آزمایشی',
+      bagWeightKg: 40,
+      basePricePerKg: 25_000,
+      pricingCategory: 'FREE' as const,
+      vatPercent: 10,
+    };
+    const counter = await prisma.setting.findUnique({ where: { key: 'product_code_last' } });
+    const firstCode = Number(counter?.value ?? 0) + 1;
+    const occupiedCode = String(firstCode + 1);
+    const existing = await prisma.product.create({
+      data: { ...input, code: occupiedCode, deletedAt: new Date() },
+    });
+    const res = await post('/api/products', { ...input, code: 'MANUAL' }, adminCookie);
     expect(res.status).toBe(201);
+    const { product } = (await res.json()) as { product: { id: number; code: string } };
+    expect(product.code).toBe(String(firstCode));
+
+    const next = await post('/api/products', input, adminCookie);
+    expect(next.status).toBe(201);
+    expect(await next.json()).toMatchObject({ product: { code: String(firstCode + 2) } });
+    expect(await prisma.product.findUnique({ where: { id: existing.id } })).toMatchObject({ code: occupiedCode });
 
     const list = await fetch(`${baseUrl}/api/products`, { headers: { cookie: adminCookie } });
     const body = (await list.json()) as {
-      products: { name: string; stock: unknown }[];
+      products: { id: number; stock: unknown }[];
     };
-    const created = body.products.find((p) => p.name === 'آرد آزمایشی');
-    expect(created?.stock).not.toBeNull();
+    const created = body.products.find((p) => p.id === product.id);
+    expect(created?.stock).toMatchObject({ onHandKg: 0, reservedKg: 0 });
   });
 
   it('وزن کیسه صفر یا منفی را رد می‌کند', async () => {

@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { createWithCode } from '../../lib/entityCode.js';
+import { badRequest, notFound } from '../../lib/errors.js';
 import { asyncRoute } from '../../middleware/errorHandler.js';
 import { requirePermission } from '../../middleware/authorize.js';
 import { clientIp, recordAudit } from '../audit/service.js';
 
 const productSchema = z.object({
-  code: z.string().trim().min(1, 'کد محصول را وارد کنید.').max(20),
   name: z.string().trim().min(1, 'نام محصول را وارد کنید.'),
   description: z.string().trim().optional(),
   bagWeightKg: z
@@ -45,22 +45,21 @@ productsRouter.post(
   asyncRoute(async (req, res) => {
     const data = productSchema.parse(req.body);
 
-    const existing = await prisma.product.findUnique({ where: { code: data.code } });
-    if (existing) throw conflict('محصولی با این کد از قبل وجود دارد.');
-
     // محصول و موجودی اولیه‌اش باید با هم ساخته شوند، وگرنه محصولی بدون
     // رکورد موجودی می‌ماند و بعداً در بارگیری خطا می‌دهد.
-    const product = await prisma.$transaction(async (tx) => {
-      const created = await tx.product.create({ data });
-      await tx.stock.create({ data: { productId: created.id, onHandKg: 0, reservedKg: 0 } });
-      return created;
-    });
+    const product = await createWithCode('product', (tx, code) => tx.product.create({
+      data: {
+        ...data,
+        code,
+        stock: { create: { onHandKg: 0, reservedKg: 0 } },
+      },
+    }));
 
     await recordAudit({
       entityType: 'Product',
       entityId: product.id,
       action: 'CREATE',
-      changes: data,
+      changes: { ...data, code: product.code },
       userId: req.user!.userId,
       ipAddress: clientIp(req),
     });
@@ -79,11 +78,6 @@ productsRouter.patch(
     const data = productSchema.partial().parse(req.body);
     const existing = await prisma.product.findFirst({ where: { id, deletedAt: null } });
     if (!existing) throw notFound('محصولی با این شناسه پیدا نشد.');
-
-    if (data.code && data.code !== existing.code) {
-      const clash = await prisma.product.findUnique({ where: { code: data.code } });
-      if (clash) throw conflict('محصول دیگری با این کد وجود دارد.');
-    }
 
     const product = await prisma.product.update({ where: { id }, data });
 

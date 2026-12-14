@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 
 /**
  * آماده‌سازی یک دیتابیس جداگانه برای تست‌ها.
@@ -18,6 +18,7 @@ export default function setup() {
     const file = `${dbPath}${suffix}`;
     if (existsSync(file)) rmSync(file);
   }
+  writeFileSync(dbPath, '', { flag: 'wx' });
 
   const env = { ...process.env, DATABASE_URL: 'file:./data/test.db' };
   execSync('npx prisma migrate deploy', { env, stdio: 'pipe' });

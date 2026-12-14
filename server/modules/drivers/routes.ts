@@ -20,9 +20,12 @@ import { formatPlate, parsePlate } from '../../../shared/plate.js';
 const driverSchema = z.object({
   fullName: z.string().trim().min(2, 'نام راننده را وارد کنید.').max(100),
   nationalId: z.string().trim().min(1, 'کد ملی راننده اجباری است.'),
-  mobile: z.string().trim().optional(),
-  plateNumber: z.string().trim().optional(),
+  mobile: z.string({ message: 'شماره موبایل راننده اجباری است.' }).trim().min(1, 'شماره موبایل راننده اجباری است.'),
+  plateNumber: z.string({ message: 'پلاک خودرو اجباری است.' }).trim().min(1, 'پلاک خودرو اجباری است.'),
 });
+
+const statusSchema = z.strictObject({ isActive: z.boolean() });
+const updateSchema = driverSchema.extend({ isActive: z.boolean().optional() });
 
 /** ورودی را اعتبارسنجی و یکدست می‌کند (ارقام لاتین، پلاک استاندارد). */
 function normalize(input: z.infer<typeof driverSchema>) {
@@ -31,22 +34,21 @@ function normalize(input: z.infer<typeof driverSchema>) {
     throw badRequest('کد ملی راننده معتبر نیست (باید ۱۰ رقم با رقم کنترلی درست باشد).');
   }
 
-  const mobile = input.mobile ? digitsOnly(input.mobile) : '';
-  if (mobile && !isValidMobile(mobile)) {
+  const mobile = digitsOnly(input.mobile);
+  if (!isValidMobile(mobile)) {
     throw badRequest('شماره موبایل راننده باید ۱۱ رقم و با ۰۹ شروع شود.');
   }
 
-  const plateInput = input.plateNumber?.trim() ?? '';
-  const plate = plateInput ? parsePlate(plateInput) : null;
-  if (plateInput && !plate) {
+  const plate = parsePlate(input.plateNumber);
+  if (!plate) {
     throw badRequest('پلاک خودرو معتبر نیست. قالب درست: ۴۲ ع ۳۱۷ ایران ۳۶');
   }
 
   return {
     fullName: input.fullName.trim(),
     nationalId,
-    mobile: mobile || null,
-    plateNumber: plate ? formatPlate(plate) : null,
+    mobile,
+    plateNumber: formatPlate(plate),
   };
 }
 
@@ -112,21 +114,27 @@ driversRouter.patch(
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) throw badRequest('شناسه راننده معتبر نیست.');
 
-    const body = driverSchema.extend({ isActive: z.boolean().optional() }).parse(req.body);
-    const data = normalize(body);
-
     const current = await prisma.driver.findUnique({ where: { id } });
     if (!current) throw notFound('راننده‌ای با این شناسه پیدا نشد.');
 
-    const clash = await prisma.driver.findUnique({ where: { nationalId: data.nationalId } });
-    if (clash && clash.id !== id) {
-      throw conflict(`راننده دیگری با این کد ملی ثبت شده است: ${clash.fullName}.`);
+    const status = statusSchema.safeParse(req.body);
+    let data: Partial<ReturnType<typeof normalize>> & { isActive?: boolean };
+    if (status.success) {
+      data = status.data;
+    } else {
+      const { isActive, ...details } = updateSchema.parse(req.body);
+      const normalized = normalize(details);
+      data = { ...normalized, isActive };
+      if (normalized.nationalId !== current.nationalId) {
+        const clash = await prisma.driver.findUnique({ where: { nationalId: normalized.nationalId } });
+        if (clash) throw conflict(`راننده دیگری با این کد ملی ثبت شده است: ${clash.fullName}.`);
+      }
     }
 
     // حواله‌های صادرشده نسخه خودشان را دارند و با این ویرایش تغییر نمی‌کنند
     const driver = await prisma.driver.update({
       where: { id },
-      data: { ...data, ...(body.isActive !== undefined && { isActive: body.isActive }) },
+      data,
     });
     await recordAudit({
       entityType: 'Driver',

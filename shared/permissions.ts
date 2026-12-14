@@ -12,6 +12,7 @@
 export const ROLES = [
   'ADMIN',
   'SALES',
+  'SALES_MANAGER',
   'FINANCE',
   'WAREHOUSE',
   'VIEWER',
@@ -21,7 +22,8 @@ export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
   ADMIN: 'مدیر سیستم',
-  SALES: 'فروش',
+  SALES: 'فروشنده',
+  SALES_MANAGER: 'مدیر فروش',
   FINANCE: 'مالی / صندوق',
   WAREHOUSE: 'انبار',
   VIEWER: 'گزارش‌گیر',
@@ -70,25 +72,26 @@ export const PERMISSIONS = [
 
 export type Permission = (typeof PERMISSIONS)[number];
 
+const SALES_PERMISSIONS = [
+  'customer:read',
+  'customer:write',
+  'product:read',
+  'receipt:read',
+  'receipt:create',
+  'receipt:issue',
+  'driver:read',
+  'driver:write',
+  'sms:send',
+  'inventory:read',
+  'report:read',
+] as const satisfies readonly Permission[];
+
 /** اختیارات هر نقش. ADMIN جداگانه و به‌صورت «همه» مدیریت می‌شود. */
 const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   ADMIN: PERMISSIONS,
 
-  // فروش: مشتری و حواله می‌سازد، اما هرگز به تایید مالی دست نمی‌زند
-  SALES: [
-    'customer:read',
-    'customer:write',
-    'product:read',
-    'receipt:read',
-    'receipt:create',
-    'receipt:issue',
-    // فروش حواله را می‌سازد، پس باید راننده را انتخاب و در صورت نبودن تعریف کند
-    'driver:read',
-    'driver:write',
-    'sms:send',
-    'inventory:read',
-    'report:read',
-  ],
+  SALES: SALES_PERMISSIONS,
+  SALES_MANAGER: [...SALES_PERMISSIONS, 'product:write'],
 
   // مالی: پول، ابطال و مرجوعی — اما حواله جدید صادر نمی‌کند
   FINANCE: [

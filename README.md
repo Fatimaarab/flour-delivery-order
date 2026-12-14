@@ -9,8 +9,8 @@ Built with a Persian (RTL, Jalali calendar) interface.
 
 - Delivery order lifecycle with an explicit state machine
 - A driver with a valid Iranian national ID is required before an order can be issued
-- Issued orders are immutable: only cancellation and a corrected re-issue are allowed
-- Role-based access control (admin, sales, finance, warehouse, viewer)
+- Issued orders are read-only in the application
+- Role-based access control (admin, sales, sales manager, finance, warehouse, viewer)
 - Full audit trail: every status change logs user, time and IP
 - Printable A5 invoice and A6 delivery note
 - Customer accounts, payments, credit limits and statements
@@ -65,7 +65,7 @@ Change these before any real use.
 npm test
 ```
 
-352 automated tests cover the order state machine, financial calculations,
+353 automated tests cover the order state machine, financial calculations,
 account balances and permissions. They run against a separate database.
 
 ## Documentation
@@ -91,7 +91,7 @@ See [DEPLOY.md](DEPLOY.md) for production deployment and
 قوانین کلیدی که سامانه اجرا می‌کند:
 
 - حواله بدون **راننده** (با کد ملی معتبر) ثبت و صادر نمی‌شود
-- حواله پس از **صدور نهایی** قابل ویرایش نیست؛ فقط ابطال و صدور اصلاحیه
+- حواله پس از **صدور نهایی** قابل ویرایش نیست
 - صدور و ابطال حواله به موجودی انبار دست نمی‌زنند (موجودی در این سامانه نگه داشته نمی‌شود)
 - هیچ داده مالی‌ای فیزیکی حذف نمی‌شود
 - هر تغییر وضعیت با نام کاربر، زمان و IP ثبت می‌شود
@@ -149,7 +149,7 @@ npm run dev
 | نام کاربری | نقش | چه چیزی می‌بیند |
 |---|---|---|
 | `admin` | مدیر سیستم | همه بخش‌ها |
-| `sales` | فروش | مشتریان، حواله‌ها |
+| `sales` | فروشنده | مشتریان، حواله‌ها |
 | `finance` | مالی / صندوق | پرداخت، ابطال، مرجوعی |
 | `warehouse` | انبار | مشاهده رانندگان و حواله‌ها |
 | `viewer` | گزارش‌گیر | فقط خواندن |

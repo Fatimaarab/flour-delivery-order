@@ -97,6 +97,7 @@ export const ReceiptsDbPage: React.FC = () => {
   };
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const visibleTransitions = detail?.transitions.filter((transition) => transition.to !== 'CANCELLED') ?? [];
 
   if (loading) {
     return (
@@ -298,7 +299,7 @@ export const ReceiptsDbPage: React.FC = () => {
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>
                       تاریخ اعتبار این حواله گذشته است و بار آن تحویل نمی‌شود.
-                      مالی باید ابطالش کند و در صورت نیاز حواله تازه صادر شود.
+                      در صورت نیاز، حواله تازه صادر کنید.
                     </span>
                   </div>
                 )}
@@ -339,11 +340,10 @@ export const ReceiptsDbPage: React.FC = () => {
                 reloadToken={`${detail.receipt.status}|${detail.receipt.shipment?.driverName ?? ''}|${detail.receipt.shipment?.driverMobile ?? ''}`}
               />
 
-              {/* دکمه‌ها مستقیماً از جدول قوانین وضعیت ساخته می‌شوند */}
-              {detail.transitions.length > 0 && (
+              {visibleTransitions.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200">
                   <span className="text-slate-500 font-bold">اقدام:</span>
-                  {detail.transitions.map((t) => (
+                  {visibleTransitions.map((t) => (
                     <button key={t.to} disabled={acting}
                       onClick={() => void runTransition(t.to, t.action, t.requiresReason)}
                       className="bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-amber-400 font-bold px-3 py-1.5 rounded-lg transition cursor-pointer">

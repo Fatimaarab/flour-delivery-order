@@ -3,6 +3,7 @@ import { Truck, Plus, AlertCircle, Loader2, Check, Pencil, Search } from 'lucide
 import { api, ApiError } from '../lib/api';
 import { digitsOnly } from '../../shared/digits';
 import { isValidMobile, isValidNationalId } from '../../shared/nationalId';
+import { parsePlate } from '../../shared/plate';
 import { useAuth } from '../auth/AuthContext';
 import { IranPlateInput } from '../components/IranPlateInput';
 import { IranPlateBadge } from '../components/IranPlate';
@@ -77,7 +78,9 @@ export const DriversPage: React.FC = () => {
     if (!nid) e.nationalId = 'کد ملی راننده اجباری است.';
     else if (!isValidNationalId(nid)) e.nationalId = 'کد ملی معتبر نیست (۱۰ رقم با رقم کنترلی درست).';
     const mobile = digitsOnly(form.mobile);
-    if (mobile && !isValidMobile(mobile)) e.mobile = 'موبایل باید ۱۱ رقم و با ۰۹ شروع شود.';
+    if (!mobile) e.mobile = 'شماره موبایل راننده اجباری است.';
+    else if (!isValidMobile(mobile)) e.mobile = 'موبایل باید ۱۱ رقم و با ۰۹ شروع شود.';
+    if (!parsePlate(form.plateNumber)) e.plateNumber = 'پلاک خودرو را کامل کنید.';
     return e;
   };
 
@@ -98,8 +101,8 @@ export const DriversPage: React.FC = () => {
       const payload = {
         fullName: form.fullName.trim(),
         nationalId: digitsOnly(form.nationalId),
-        mobile: digitsOnly(form.mobile) || undefined,
-        plateNumber: form.plateNumber || undefined,
+        mobile: digitsOnly(form.mobile),
+        plateNumber: form.plateNumber,
       };
       if (editing) {
         await api.patch(`/drivers/${editing.id}`, payload);
@@ -119,13 +122,7 @@ export const DriversPage: React.FC = () => {
 
   const toggleActive = async (d: DriverRow) => {
     try {
-      await api.patch(`/drivers/${d.id}`, {
-        fullName: d.fullName,
-        nationalId: d.nationalId,
-        mobile: d.mobile ?? undefined,
-        plateNumber: d.plateNumber ?? undefined,
-        isActive: !d.isActive,
-      });
+      await api.patch(`/drivers/${d.id}`, { isActive: !d.isActive });
       setNotice(d.isActive ? `«${d.fullName}» غیرفعال شد و در حواله دیده نمی‌شود.` : `«${d.fullName}» دوباره فعال شد.`);
       await load(search);
     } catch (err) {
@@ -197,25 +194,26 @@ export const DriversPage: React.FC = () => {
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">نام و نام خانوادگی <span className="text-red-500">*</span></label>
-            <input type="text" value={form.fullName} className={inputCls(fieldErrors.fullName)}
+            <input type="text" required value={form.fullName} className={inputCls(fieldErrors.fullName)}
               onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
             {fieldErrors.fullName && <p className="text-[11px] text-red-700 font-bold mt-1">{fieldErrors.fullName}</p>}
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">کد ملی <span className="text-red-500">*</span></label>
-            <input type="text" dir="ltr" inputMode="numeric" value={form.nationalId} className={`${inputCls(fieldErrors.nationalId)} text-left font-mono`}
+            <input type="text" required dir="ltr" inputMode="numeric" value={form.nationalId} className={`${inputCls(fieldErrors.nationalId)} text-left font-mono`}
               onChange={(e) => setForm({ ...form, nationalId: e.target.value })} />
             {fieldErrors.nationalId && <p className="text-[11px] text-red-700 font-bold mt-1">{fieldErrors.nationalId}</p>}
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">موبایل (اختیاری — پیامک حواله به این شماره می‌رود)</label>
-            <input type="text" dir="ltr" inputMode="numeric" value={form.mobile} className={`${inputCls(fieldErrors.mobile)} text-left font-mono`}
+            <label className="block text-xs font-bold text-slate-700 mb-1">موبایل <span className="text-red-500">*</span></label>
+            <input type="text" required dir="ltr" inputMode="numeric" value={form.mobile} className={`${inputCls(fieldErrors.mobile)} text-left font-mono`}
               onChange={(e) => setForm({ ...form, mobile: e.target.value })} />
             {fieldErrors.mobile && <p className="text-[11px] text-red-700 font-bold mt-1">{fieldErrors.mobile}</p>}
           </div>
           <div>
-            <IranPlateInput label="پلاک خودرو (اختیاری)" value={form.plateNumber}
+            <IranPlateInput key={editing?.id ?? 'new'} label="پلاک خودرو *" value={form.plateNumber}
               onChange={(plate) => setForm((f) => ({ ...f, plateNumber: plate }))} />
+            {fieldErrors.plateNumber && <p className="text-[11px] text-red-700 font-bold mt-1">{fieldErrors.plateNumber}</p>}
           </div>
           <div className="sm:col-span-2 flex justify-end">
             <button type="submit" disabled={busy}

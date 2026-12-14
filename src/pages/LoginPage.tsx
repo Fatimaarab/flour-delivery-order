@@ -3,6 +3,7 @@ import { LogIn, AlertCircle, Loader2 } from 'lucide-react';
 import { Logo } from '../components/Logo';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../lib/api';
+import wheatBackground from './login-wheat.webp';
 
 export const LoginPage: React.FC = () => {
   const { login, sessionExpired } = useAuth();
@@ -29,9 +30,12 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-6">
+    <div
+      className="min-h-dvh bg-amber-100 bg-cover bg-[position:65%_center] sm:bg-center flex items-center justify-center p-4"
+      style={{ backgroundImage: `linear-gradient(rgb(33 22 11 / 22%), rgb(33 22 11 / 38%)), url(${wheatBackground})` }}
+    >
+      <div className="w-full max-w-sm rounded-3xl border border-white/70 bg-amber-50/95 p-4 shadow-2xl sm:p-6">
+        <div className="text-center mb-5">
           <Logo size={92} framed className="mb-3" />
           <h1 className="font-black text-lg text-slate-900">
             شرکت آرد طلای سفید ماهان
@@ -114,11 +118,11 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        <p className="text-center text-[11px] text-slate-400 mt-4">
+        <p className="text-center text-[11px] text-slate-700 mt-4">
           در صورت فراموشی رمز عبور، با مدیر سامانه تماس بگیرید.
         </p>
         {/* مهر نسخه — توضیحش در AppShell است */}
-        <p className="text-center text-[10px] text-slate-300 font-bold mt-1">
+        <p className="text-center text-[10px] text-slate-600 font-bold mt-1">
           نسخه {__APP_VERSION__} — ساخته‌شده در {__BUILD_STAMP__}
         </p>
       </div>

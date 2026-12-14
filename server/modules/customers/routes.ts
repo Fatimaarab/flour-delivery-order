@@ -1,17 +1,18 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { createWithCode } from '../../lib/entityCode.js';
+import { badRequest, notFound } from '../../lib/errors.js';
 import { asyncRoute } from '../../middleware/errorHandler.js';
 import { requirePermission } from '../../middleware/authorize.js';
 import { clientIp, recordAudit } from '../audit/service.js';
 import { digitsOnly } from '../../../shared/digits.js';
 import { isValidMobile, isValidPartyId } from '../../../shared/nationalId.js';
+import { CUSTOMER_TYPES } from '../../../shared/customerTypes.js';
 
 const baseSchema = z.object({
-  code: z.string().trim().min(1, 'کد مشتری را وارد کنید.').max(30),
   kind: z.enum(['INDIVIDUAL', 'COMPANY']),
-  type: z.enum(['BAKERY', 'GUILD_INDUSTRY', 'WHOLESALER']),
+  type: z.enum([...CUSTOMER_TYPES, 'GUILD_INDUSTRY', 'WHOLESALER']),
   name: z.string().trim().min(1, 'نام مشتری را وارد کنید.'),
   nationalId: z.string().trim().optional(),
   economicCode: z.string().trim().optional(),
@@ -22,13 +23,18 @@ const baseSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+const createSchema = baseSchema.extend({
+  type: z.enum(CUSTOMER_TYPES),
+});
+const updateSchema = createSchema.partial();
+
 /**
  * اعتبارسنجی سمت سرور — نه فقط سمت مرورگر.
  *
  * کد ملی و شناسه ملی رقم کنترلی دارند، پس غلط تایپی بدون هیچ استعلامی قابل
  * تشخیص است. برای سندی که پای مالیات و حسابرسی در میان است این مهم است.
  */
-function validateIdentifiers(data: z.infer<typeof baseSchema>) {
+function validateIdentifiers(data: Pick<z.infer<typeof baseSchema>, 'kind' | 'nationalId' | 'phone'>) {
   const issues: { field: string; message: string }[] = [];
 
   if (data.nationalId) {
@@ -65,7 +71,6 @@ function normalize(data: z.infer<typeof baseSchema>) {
     economicCode: data.economicCode ? digitsOnly(data.economicCode) : null,
     phone: data.phone ? digitsOnly(data.phone) : null,
     address: data.address || null,
-    description: undefined,
   };
 }
 
@@ -101,14 +106,13 @@ customersRouter.post(
   '/',
   requirePermission('customer:write'),
   asyncRoute(async (req, res) => {
-    const data = baseSchema.parse(req.body);
+    const data = createSchema.parse(req.body);
     validateIdentifiers(data);
 
-    const existing = await prisma.customer.findUnique({ where: { code: data.code } });
-    if (existing) throw conflict('مشتری‌ای با این کد از قبل وجود دارد.');
-
-    const { description: _drop, ...payload } = normalize(data);
-    const customer = await prisma.customer.create({ data: payload });
+    const payload = normalize(data);
+    const customer = await createWithCode('customer', (tx, code) =>
+      tx.customer.create({ data: { ...payload, code } }),
+    );
 
     await recordAudit({
       entityType: 'Customer',
@@ -135,7 +139,6 @@ customersRouter.patch(
 
     // برای اعتبارسنجی شناسه، باید مقادیر تازه و قدیم را با هم ببینیم
     const merged = baseSchema.parse({
-      code: existing.code,
       kind: existing.kind,
       type: existing.type,
       name: existing.name,
@@ -145,16 +148,11 @@ customersRouter.patch(
       address: existing.address ?? undefined,
       creditLimit: Number(existing.creditLimit),
       monthlyQuotaKg: existing.monthlyQuotaKg,
-      ...(req.body as Record<string, unknown>),
+      ...updateSchema.parse(req.body),
     });
     validateIdentifiers(merged);
 
-    if (merged.code !== existing.code) {
-      const clash = await prisma.customer.findUnique({ where: { code: merged.code } });
-      if (clash) throw conflict('مشتری دیگری با این کد وجود دارد.');
-    }
-
-    const { description: _drop, ...payload } = normalize(merged);
+    const payload = normalize(merged);
     const customer = await prisma.customer.update({ where: { id }, data: payload });
 
     await recordAudit({

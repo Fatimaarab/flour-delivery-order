@@ -3,13 +3,14 @@ import { Users, Plus, AlertCircle, Loader2, Check, Pencil, Search } from 'lucide
 import { api, ApiError } from '../lib/api';
 import { parseRial } from '../../shared/money';
 import { digitsOnly } from '../../shared/digits';
+import { CUSTOMER_TYPES, CUSTOMER_TYPE_LABELS, type CustomerType } from '../../shared/customerTypes';
 import { useAuth } from '../auth/AuthContext';
 
 interface Customer {
   id: number;
   code: string;
   kind: 'INDIVIDUAL' | 'COMPANY';
-  type: 'BAKERY' | 'GUILD_INDUSTRY' | 'WHOLESALER';
+  type: CustomerType | 'GUILD_INDUSTRY' | 'WHOLESALER';
   name: string;
   nationalId: string | null;
   economicCode: string | null;
@@ -22,7 +23,7 @@ interface Customer {
 }
 
 const TYPE_LABELS = {
-  BAKERY: 'نانوایی',
+  ...CUSTOMER_TYPE_LABELS,
   GUILD_INDUSTRY: 'صنف و صنعت',
   WHOLESALER: 'عمده‌فروش',
 } as const;
@@ -106,7 +107,6 @@ export const CustomersPage: React.FC = () => {
     setError(null);
     try {
       const payload = {
-        code: form.code.trim(),
         kind: form.kind,
         type: form.type,
         name: form.name.trim(),
@@ -118,7 +118,8 @@ export const CustomersPage: React.FC = () => {
       };
 
       if (editingId) {
-        await api.patch(`/customers/${editingId}`, payload);
+        const type = CUSTOMER_TYPES.find((category) => category === form.type);
+        await api.patch(`/customers/${editingId}`, { ...payload, type });
         setNotice(`مشتری «${payload.name}» به‌روزرسانی شد.`);
       } else {
         await api.post('/customers', payload);
@@ -195,9 +196,9 @@ export const CustomersPage: React.FC = () => {
         <form onSubmit={handleSubmit} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">کد مشتری</label>
-            <input type="text" required dir="ltr" value={form.code} disabled={editingId !== null}
-              onChange={(e) => setForm({ ...form, code: e.target.value })}
-              className={`${inputCls} text-left disabled:bg-slate-100 disabled:text-slate-400`} />
+            <input aria-label="کد مشتری" type="text" readOnly dir={editingId ? 'ltr' : 'rtl'}
+              value={form.code || 'هنگام ثبت خودکار تولید می‌شود'}
+              className={`${inputCls} read-only:bg-slate-100 read-only:text-slate-600`} />
           </div>
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">نوع شخص</label>
@@ -211,8 +212,11 @@ export const CustomersPage: React.FC = () => {
             <label className="block text-xs font-bold text-slate-700 mb-1">دسته مشتری</label>
             <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as Customer['type'] })}
               className={`${inputCls} cursor-pointer`}>
-              {Object.entries(TYPE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              {(form.type === 'GUILD_INDUSTRY' || form.type === 'WHOLESALER') && (
+                <option value={form.type} disabled hidden>{TYPE_LABELS[form.type]}</option>
+              )}
+              {CUSTOMER_TYPES.map((type) => (
+                <option key={type} value={type}>{CUSTOMER_TYPE_LABELS[type]}</option>
               ))}
             </select>
           </div>

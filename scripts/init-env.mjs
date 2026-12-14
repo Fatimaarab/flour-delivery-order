@@ -9,18 +9,17 @@
  * نصب، تنظیمات موجود را خراب نکند.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const ENV_PATH = '.env';
 
 if (existsSync(ENV_PATH)) {
   console.log('فایل تنظیمات (.env) از قبل وجود دارد — دست نخورد.');
-  process.exit(0);
-}
-
-const secret = randomBytes(48).toString('base64url');
-
-const content = `# تنظیمات سامانه حواله آرد
+} else {
+  const secret = randomBytes(48).toString('base64url');
+  const content = `# تنظیمات سامانه حواله آرد
 # این فایل به‌صورت خودکار ساخته شده است.
 
 # مسیر فایل دیتابیس (بکاپ = کپی همین یک فایل)
@@ -49,5 +48,24 @@ SMS_PROVIDER="off"
 SMS_MANAGER_NUMBERS=""
 `;
 
-writeFileSync(ENV_PATH, content, 'utf8');
-console.log('فایل تنظیمات (.env) ساخته شد و کلید امن تولید گردید.');
+  writeFileSync(ENV_PATH, content, { flag: 'wx', mode: 0o600 });
+  console.log('فایل تنظیمات (.env) ساخته شد و کلید امن تولید گردید.');
+}
+
+if (process.argv.includes('--prepare-database')) {
+  await import('dotenv/config');
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  if (!databaseUrl?.startsWith('file:') || databaseUrl === 'file:') {
+    throw new Error('DATABASE_URL must point to a SQLite file.');
+  }
+  const [rawPath] = databaseUrl.slice('file:'.length).split('?');
+  if (!rawPath) throw new Error('DATABASE_URL must specify a SQLite filename.');
+  const databasePath = rawPath.startsWith('//')
+    ? fileURLToPath(`file:${rawPath}`)
+    : resolve('prisma', decodeURIComponent(rawPath));
+  mkdirSync(dirname(databasePath), { recursive: true });
+  if (!existsSync(databasePath)) {
+    // Prisma can apply migrations to an empty SQLite file directly.
+    writeFileSync(databasePath, '', { flag: 'wx', mode: 0o600 });
+  }
+}

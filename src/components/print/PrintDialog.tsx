@@ -5,14 +5,7 @@ import { api, ApiError } from '../../lib/api';
 import { DeliveryNoteA6 } from './DeliveryNoteA6';
 import type { Receipt } from '../../lib/receiptApi';
 
-/**
- * دو نسخه چاپ می‌شود: یکی برای انبار و یکی برای راننده.
- *
- * پیش از این چهار نسخه بود (انبار، راننده، باسکول، بایگانی) که هر کدام
- * ربع یک A4 می‌شد و فونت‌ها ناچار ریز می‌ماندند. با دو نسخه، هر برگه نصف
- * A4 است و متن در اندازه خوانا جا می‌شود.
- */
-const COPY_LABELS = ['نسخه انبار', 'نسخه راننده'];
+const COPY_LABELS = ['نسخه باسکول', 'نسخه انبار'];
 
 interface ShipmentInfo {
   driverName: string | null;
@@ -80,7 +73,7 @@ export const PrintDialog: React.FC<{ receiptId: number; onClose: () => void }> =
             <div className="text-xs font-black text-slate-800">
               ۲ نسخه روی کاغذ A5
               <span className="block text-[10px] font-medium text-slate-500 mt-0.5">
-                نسخه انبار و نسخه راننده — هر کدام یک برگ
+                {COPY_LABELS.join('، سپس ')} · هر کدام یک برگ
               </span>
             </div>
 

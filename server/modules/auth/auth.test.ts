@@ -120,6 +120,40 @@ describe('کنترل دسترسی سمت سرور', () => {
     expect(body.users.length).toBeGreaterThanOrEqual(5);
   });
 
+  it('مدیر فروش را می‌توان ساخت و این نقش اجازه تعریف محصول دارد', async () => {
+    const admin = await login('admin');
+    const username = 'test-sales-manager';
+    const password = 'test-manager-pass';
+    const created = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { cookie: admin.cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ username, password, fullName: 'مدیر فروش آزمون', role: 'SALES_MANAGER' }),
+    });
+    expect(created.status).toBe(201);
+
+    const { res, cookie } = await login(username, password);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { user: { role: string }; permissions: string[] };
+    expect(body.user.role).toBe('SALES_MANAGER');
+    expect(body.permissions).toContain('receipt:issue');
+    expect(body.permissions).not.toContain('finance:approve');
+    expect((await fetch(`${baseUrl}/api/users`, { headers: { cookie } })).status).toBe(403);
+
+    const product = {
+      code: 'TEST-SALES-MANAGER', name: 'محصول آزمایشی', bagWeightKg: 40,
+      basePricePerKg: 100, pricingCategory: 'FREE', vatPercent: 0,
+    };
+    const sales = await login('sales');
+    for (const [session, status] of [[sales.cookie, 403], [cookie, 201]] as const) {
+      const result = await fetch(`${baseUrl}/api/products`, {
+        method: 'POST',
+        headers: { cookie: session, 'content-type': 'application/json' },
+        body: JSON.stringify(product),
+      });
+      expect(result.status).toBe(status);
+    }
+  });
+
   it('فهرست کاربران هرگز hash رمز را فاش نمی‌کند', async () => {
     const { cookie } = await login('admin');
     const res = await fetch(`${baseUrl}/api/users`, { headers: { cookie } });

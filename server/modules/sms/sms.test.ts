@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import { createApp } from '../../app.js';
 import { prisma } from '../../lib/prisma.js';
 import { setSmsProviderForTests, type SmsProvider } from './provider.js';
-import { MAX_ATTEMPTS, processPending } from './service.js';
+import { MAX_ATTEMPTS, processPending, queueReceiptIssued } from './service.js';
 import { driverFields } from '../../tests/driverFields.js';
 
 let server: Server;
@@ -51,20 +51,13 @@ async function draft() {
   return ((await res.json()) as { receipt: { id: number; receiptNumber: string } }).receipt;
 }
 
-async function draftWithDriverNoMobile() {
-  const driver = await prisma.driver.upsert({
-    where: { nationalId: '0012345679' },
-    update: {},
-    create: { fullName: 'راننده بدون موبایل', nationalId: '0012345679' },
-  });
-  const res = await req('/api/receipts', 'POST', cookies.sales!, {
-    customerId,
-    items: [{ productId, bagCount: 100 }],
-    driverId: driver.id,
-    haulType: 'SELF',
-  });
-  expect(res.status).toBe(201);
-  return ((await res.json()) as { receipt: { id: number; receiptNumber: string } }).receipt;
+async function legacyIssuedReceiptWithoutMobile() {
+  const receipt = await draft();
+  await prisma.$transaction([
+    prisma.receipt.update({ where: { id: receipt.id }, data: { status: 'ISSUED' } }),
+    prisma.shipment.update({ where: { receiptId: receipt.id }, data: { driverMobile: null } }),
+  ]);
+  return receipt;
 }
 
 const issue = (id: number) =>
@@ -187,11 +180,10 @@ describe('پیامک هنگام صدور حواله', () => {
   });
 });
 
-describe('راننده بدون موبایل', () => {
+describe('حواله قدیمی بدون موبایل راننده', () => {
   it('پیامکی نمی‌گیرد و خطایی هم نمی‌دهد؛ مدیر همچنان پیامک می‌گیرد', async () => {
-    const receipt = await draftWithDriverNoMobile();
-
-    expect((await issue(receipt.id)).status).toBe(200);
+    const receipt = await legacyIssuedReceiptWithoutMobile();
+    await queueReceiptIssued(receipt.id);
     await settle();
     expect((await messages(receipt.id)).map((r) => r.recipientKind)).toEqual(['MANAGER']);
   });
@@ -217,8 +209,7 @@ describe('ارسال دستی با دکمه', () => {
 
   it('وقتی هیچ گیرنده‌ای نیست، پیام روشن می‌دهد', async () => {
     process.env.SMS_MANAGER_NUMBERS = '';
-    const receipt = await draftWithDriverNoMobile();
-    await issue(receipt.id);
+    const receipt = await legacyIssuedReceiptWithoutMobile();
     const res = await req(`/api/sms/receipts/${receipt.id}/send`, 'POST', cookies.sales!);
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: { message: string } }).error.message).toContain('گیرنده');

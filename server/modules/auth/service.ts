@@ -58,14 +58,13 @@ export async function readSessionToken(token: string): Promise<SessionPayload | 
 /**
  * تنظیمات کوکی نشست.
  *
- * `secure` فقط در محیط production روشن می‌شود، چون سامانه روی شبکه داخلی
- * کارخانه و احتمالاً با http سرو می‌شود و کوکی secure روی http اصلاً ارسال
- * نمی‌گردد. اگر روی سرور از https استفاده کردید، NODE_ENV=production کافی است.
+ * در حالت production کوکی به‌صورت پیش‌فرض مخصوص HTTPS است.
+ * نصب شبکه داخلی می‌تواند این گزینه را با COOKIE_SECURE تنظیم کند.
  */
 export const sessionCookieOptions = {
   httpOnly: true, // جلوی خواندن کوکی با جاوااسکریپت را می‌گیرد (ضد XSS)
   sameSite: 'lax' as const, // ضد CSRF
-  secure: process.env.NODE_ENV === 'production',
+  secure: (process.env.COOKIE_SECURE ?? String(process.env.NODE_ENV === 'production')) !== 'false',
   maxAge: SESSION_HOURS * 60 * 60 * 1000,
   path: '/',
 };

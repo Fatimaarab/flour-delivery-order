@@ -6,10 +6,11 @@
  * ویرایش‌اند — نیازی به تغییر کد نیست.
  */
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import bcrypt from 'bcryptjs';
-
-const prisma = new PrismaClient();
+import { createWithCode } from '../server/lib/entityCode.js';
+import { prisma } from '../server/lib/prisma.js';
 
 const DEMO_PASSWORD = 'ard@1404';
 
@@ -34,7 +35,6 @@ const USERS = [
 // قیمت‌ها به ریال بر کیلوگرم — فرضی
 const PRODUCTS = [
   {
-    code: 'FL-15',
     name: 'آرد خبازی نوع ۱ (یارانه‌ای)',
     description: 'سبوس‌گیری ۱۵٪ — مخصوص نان لواش و تافتون',
     bagWeightKg: 40,
@@ -44,7 +44,6 @@ const PRODUCTS = [
     initialStockKg: 240_000,
   },
   {
-    code: 'FL-18',
     name: 'آرد خبازی نوع ۲ (نیمه یارانه‌ای)',
     description: 'سبوس‌گیری ۱۸٪ — مخصوص نان بربری و سنگک',
     bagWeightKg: 40,
@@ -54,7 +53,6 @@ const PRODUCTS = [
     initialStockKg: 320_000,
   },
   {
-    code: 'FL-ST',
     name: 'آرد ستاره فانتزی',
     description: 'سبوس‌گیری ۲۱٪ — مخصوص نان فانتزی و باگت',
     bagWeightKg: 40,
@@ -64,7 +62,6 @@ const PRODUCTS = [
     initialStockKg: 160_000,
   },
   {
-    code: 'FL-NL',
     name: 'آرد نول قنادی و صنعتی',
     description: 'سبوس‌گیری ۲۷٪ — مخصوص شیرینی‌پزی و کیک',
     bagWeightKg: 50,
@@ -74,7 +71,6 @@ const PRODUCTS = [
     initialStockKg: 120_000,
   },
   {
-    code: 'BR-WH',
     name: 'سبوس گندم',
     description: 'سبوس خالص — خوراک دام و طیور',
     bagWeightKg: 30,
@@ -87,7 +83,6 @@ const PRODUCTS = [
 
 const CUSTOMERS = [
   {
-    code: 'NB-4819',
     kind: 'INDIVIDUAL' as const,
     type: 'BAKERY' as const,
     name: 'نانوایی سنگک مرکزی برکت',
@@ -98,7 +93,6 @@ const CUSTOMERS = [
     monthlyQuotaKg: 30_000,
   },
   {
-    code: 'COP-9021',
     kind: 'COMPANY' as const,
     type: 'WHOLESALER' as const,
     name: 'شرکت تعاونی مصرف نانوایان مشهد',
@@ -110,7 +104,6 @@ const CUSTOMERS = [
     monthlyQuotaKg: 200_000,
   },
   {
-    code: 'IND-3340',
     kind: 'COMPANY' as const,
     type: 'GUILD_INDUSTRY' as const,
     name: 'صنایع غذایی و شیرینی‌پزی طوس',
@@ -122,7 +115,6 @@ const CUSTOMERS = [
     monthlyQuotaKg: 0,
   },
   {
-    code: 'FAN-1108',
     kind: 'INDIVIDUAL' as const,
     type: 'BAKERY' as const,
     name: 'نان فانتزی و باگت بهاران',
@@ -153,29 +145,39 @@ const SETTINGS = [
  * نباید هرگز روی سیستم واقعی بماند.
  */
 async function seedProduction() {
-  const password = process.env.ARD_ADMIN_PASSWORD;
-  if (!password || password.length < 8) {
-    throw new Error('ARD_ADMIN_PASSWORD is missing or too short (min 8).');
+  const bootstrap = process.argv.includes('--bootstrap');
+  if (!bootstrap || await prisma.user.count() === 0) {
+    let password = process.env.ARD_ADMIN_PASSWORD;
+    if (bootstrap) {
+      const passwordFile = 'admin-password.txt';
+      if (!existsSync(passwordFile)) {
+        const generated = randomBytes(18).toString('base64url');
+        writeFileSync(passwordFile, `Username: admin\r\nPassword: ${generated}\r\n`, { flag: 'wx', mode: 0o600 });
+      }
+      password = /^Password: ([A-Za-z0-9_-]+)\r?$/m.exec(readFileSync(passwordFile, 'utf8'))?.[1];
+    }
+    if (!password || password.length < 8) {
+      throw new Error('The initial admin password is missing or too short (min 8).');
+    }
+    await prisma.user.upsert({
+      where: { username: 'admin' },
+      update: {},
+      create: {
+        username: 'admin',
+        fullName: 'مدیر سیستم',
+        role: 'ADMIN',
+        passwordHash: await bcrypt.hash(password, 12),
+      },
+    });
   }
-  await prisma.user.upsert({
-    where: { username: 'admin' },
-    update: {},
-    create: {
-      username: 'admin',
-      // این نام زیر امضای برگه حواله چاپ می‌شود؛ مدیر باید در «کاربران» نام واقعی‌اش را بگذارد
-      fullName: 'مدیر سیستم',
-      role: 'ADMIN',
-      passwordHash: await bcrypt.hash(password, 12),
-    },
-  });
   for (const s of SETTINGS) {
     await prisma.setting.upsert({ where: { key: s.key }, update: {}, create: s });
   }
-  console.log('✔ Production seed: admin user + base settings only (no demo data)');
+  console.log('Production settings initialized.');
 }
 
 async function main() {
-  if (process.env.ARD_PRODUCTION === '1') return seedProduction();
+  if (process.env.ARD_PRODUCTION === '1' || process.argv.includes('--bootstrap')) return seedProduction();
 
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
 
@@ -189,11 +191,12 @@ async function main() {
   console.log(`✔ ${USERS.length} کاربر نمونه ساخته شد`);
 
   for (const { initialStockKg, ...p } of PRODUCTS) {
-    const product = await prisma.product.upsert({
-      where: { code: p.code },
-      update: p,
-      create: p,
-    });
+    const existing = await prisma.product.findFirst({ where: { name: p.name, deletedAt: null } });
+    const product = existing ?? await createWithCode('product', (tx, code) =>
+      tx.product.create({
+        data: { ...p, code, stock: { create: { onHandKg: initialStockKg } } },
+      }),
+    );
     await prisma.stock.upsert({
       where: { productId: product.id },
       update: {},
@@ -203,7 +206,10 @@ async function main() {
   console.log(`✔ ${PRODUCTS.length} محصول و موجودی اولیه‌شان ثبت شد`);
 
   for (const c of CUSTOMERS) {
-    await prisma.customer.upsert({ where: { code: c.code }, update: c, create: c });
+    const existing = await prisma.customer.findFirst({ where: { nationalId: c.nationalId, deletedAt: null } });
+    if (!existing) {
+      await createWithCode('customer', (tx, code) => tx.customer.create({ data: { ...c, code } }));
+    }
   }
   console.log(`✔ ${CUSTOMERS.length} مشتری نمونه ساخته شد`);
 
